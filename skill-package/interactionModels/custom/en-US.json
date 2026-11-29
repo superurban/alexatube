@@ -1,0 +1,296 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "piraten sender",
+      "intents": [
+        {
+          "name": "AMAZON.PauseIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ResumeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NextIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.PreviousIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StartOverIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.ShuffleOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOnIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.LoopOffIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "PlayPlaylistIntent",
+          "slots": [
+            {
+              "name": "playlist",
+              "type": "PLAYLIST_NAME"
+            }
+          ],
+          "samples": [
+            "play the playlist {playlist}",
+            "play playlist {playlist}",
+            "start the playlist {playlist}",
+            "start playlist {playlist}",
+            "play a playlist",
+            "start playback"
+          ]
+        },
+        {
+          "name": "PlayShuffledIntent",
+          "slots": [
+            {
+              "name": "playlist",
+              "type": "PLAYLIST_NAME"
+            }
+          ],
+          "samples": [
+            "play {playlist} shuffled",
+            "play {playlist} on shuffle",
+            "play the playlist {playlist} shuffled",
+            "shuffle {playlist}",
+            "shuffle the playlist {playlist}"
+          ]
+        },
+        {
+          "name": "PlayMusicIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "music",
+            "play music",
+            "i want to listen to music",
+            "i would like to hear music",
+            "i want to hear something",
+            "music {query}",
+            "play music {query}",
+            "youtube music {query}",
+            "play the song {query}",
+            "play the track {query}",
+            "play {query}",
+            "play something by {query}",
+            "play songs by {query}",
+            "play music by {query}"
+          ]
+        },
+        {
+          "name": "SearchPlaylistIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "search the playlist {query}",
+            "search for a playlist {query}",
+            "search playlist {query}",
+            "find the playlist {query}",
+            "look for the playlist {query}"
+          ]
+        },
+        {
+          "name": "PickIntent",
+          "slots": [
+            {
+              "name": "playlist",
+              "type": "PLAYLIST_NAME"
+            }
+          ],
+          "samples": [
+            "{playlist}"
+          ]
+        },
+        {
+          "name": "NewChoiceIntent",
+          "samples": [
+            "something else",
+            "something different",
+            "something new",
+            "a new choice",
+            "choose something else"
+          ]
+        },
+        {
+          "name": "ListPlaylistsIntent",
+          "samples": [
+            "which playlists are there",
+            "which playlists do you know",
+            "which playlists do you have",
+            "list playlists",
+            "list my playlists",
+            "playlists",
+            "what can you do",
+            "what can I say",
+            "what can I do here"
+          ]
+        },
+        {
+          "name": "PlayAudiobookIntent",
+          "slots": [
+            {
+              "name": "series",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "audio drama",
+            "an audio drama",
+            "play an audio drama",
+            "i want to listen to an audio drama",
+            "i would like an audio drama",
+            "audio drama {series}",
+            "youtube audio drama {series}",
+            "play the audio drama {series}",
+            "i want to listen to the audio drama {series}"
+          ]
+        },
+        {
+          "name": "ChooseIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "i want to listen to {query}",
+            "i would like to hear {query}",
+            "i want {query}",
+            "i would like {query}",
+            "take {query}"
+          ]
+        },
+        {
+          "name": "EpisodeIntent",
+          "slots": [
+            {
+              "name": "number",
+              "type": "AMAZON.NUMBER"
+            }
+          ],
+          "samples": [
+            "{number}",
+            "episode {number}",
+            "the episode {number}",
+            "number {number}",
+            "play episode {number}",
+            "i want to listen to episode {number}"
+          ]
+        },
+        {
+          "name": "RandomEpisodeIntent",
+          "samples": [
+            "random",
+            "any",
+            "any episode",
+            "whatever",
+            "surprise me",
+            "you choose",
+            "a random episode",
+            "random episode"
+          ]
+        },
+        {
+          "name": "MoreEpisodesIntent",
+          "samples": [
+            "other suggestions",
+            "other episodes",
+            "new suggestions",
+            "more suggestions",
+            "again"
+          ]
+        },
+        {
+          "name": "SearchIntent",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "search {query}",
+            "search for {query}",
+            "search youtube for {query}",
+            "look for {query}",
+            "find {query}",
+            "youtube search {query}",
+            "play from youtube {query}"
+          ]
+        }
+      ],
+      "types": [
+        {
+          "name": "PLAYLIST_NAME",
+          "values": [
+            {
+              "id": "sport",
+              "name": {
+                "value": "Sport",
+                "synonyms": [
+                  "workout",
+                  "training"
+                ]
+              }
+            },
+            {
+              "id": "entspannung",
+              "name": {
+                "value": "Entspannung",
+                "synonyms": [
+                  "ruhe",
+                  "chillen"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

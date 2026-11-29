@@ -1,0 +1,25 @@
+services:
+  alexatube:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3000:3000"   # local only; exposed publicly via tunnel/reverse proxy
+      - "3443:3443"             # HTTPS web admin (/admin), reachable on the LAN
+    volumes:
+      - ./config:/app/config   # writable: the web admin (/admin) edits playlists.json
+      - ./data:/app/data
+      - ./cache:/app/cache
+
+  # Optional: Cloudflare Tunnel for HTTPS without open ports.
+  # Start with: docker compose --profile tunnel up -d
+  # In the tunnel dashboard: Public Hostname → Service  http://alexatube:3000
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    depends_on:
+      - alexatube

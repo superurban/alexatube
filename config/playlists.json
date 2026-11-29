@@ -1,0 +1,22 @@
+{
+  "invocationName": "piraten sender",
+  "default": "sport",
+  "playlists": {
+    "sport": {
+      "name": "Sport",
+      "synonyms": [
+        "workout",
+        "training"
+      ],
+      "url": "https://www.youtube.com/playlist?list=HIER_DIE_PLAYLIST_ID"
+    },
+    "entspannung": {
+      "name": "Entspannung",
+      "synonyms": [
+        "ruhe",
+        "chillen"
+      ],
+      "url": "https://www.youtube.com/playlist?list=HIER_DIE_PLAYLIST_ID"
+    }
+  }
+}

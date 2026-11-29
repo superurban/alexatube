@@ -1,0 +1,72 @@
+{
+  "manifest": {
+    "manifestVersion": "1.0",
+    "publishingInformation": {
+      "locales": {
+        "de-DE": {
+          "name": "Piraten Sender",
+          "summary": "Plays your YouTube playlists.",
+          "description": "Private playback of selected YouTube playlists via Alexa.",
+          "examplePhrases": [
+            "Alexa, öffne piraten sender"
+          ]
+        },
+        "en-US": {
+          "name": "Piraten Sender",
+          "summary": "Plays your YouTube playlists.",
+          "description": "Private playback of selected YouTube playlists via Alexa.",
+          "examplePhrases": [
+            "Alexa, open piraten sender"
+          ]
+        },
+        "es-ES": {
+          "name": "Piraten Sender",
+          "summary": "Plays your YouTube playlists.",
+          "description": "Private playback of selected YouTube playlists via Alexa.",
+          "examplePhrases": [
+            "Alexa, abre piraten sender"
+          ]
+        },
+        "fr-FR": {
+          "name": "Piraten Sender",
+          "summary": "Plays your YouTube playlists.",
+          "description": "Private playback of selected YouTube playlists via Alexa.",
+          "examplePhrases": [
+            "Alexa, ouvre piraten sender"
+          ]
+        },
+        "it-IT": {
+          "name": "Piraten Sender",
+          "summary": "Plays your YouTube playlists.",
+          "description": "Private playback of selected YouTube playlists via Alexa.",
+          "examplePhrases": [
+            "Alexa, apri piraten sender"
+          ]
+        }
+      },
+      "isAvailableWorldwide": false,
+      "distributionCountries": [
+        "DE",
+        "US",
+        "ES",
+        "FR",
+        "IT"
+      ],
+      "testingInstructions": "Private use only, not intended for publication.",
+      "category": "MUSIC_AND_AUDIO"
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://YOUR-DOMAIN/alexa",
+          "sslCertificateType": "Trusted"
+        },
+        "interfaces": [
+          {
+            "type": "AUDIO_PLAYER"
+          }
+        ]
+      }
+    }
+  }
+}

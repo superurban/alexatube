@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "src/admin/index.html"
+        ],
+        "createdAt": "2026-11-29T15:03:48.245Z",
+        "reason": "User asked to match nosana.me; its computed background is #fbf5ec (cream) with coral accent, taken from the reference rather than chosen by reflex"
+      }
+    ]
+  }
+}
