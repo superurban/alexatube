@@ -60,6 +60,14 @@
           "samples": []
         },
         {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
           "name": "PlayPlaylistIntent",
           "slots": [
             {
@@ -119,7 +127,10 @@
             "spiel {query}",
             "spiele etwas von {query}",
             "spiele lieder von {query}",
-            "spiele musik von {query}"
+            "spiele musik von {query}",
+            "leg {query} auf",
+            "mach {query} an",
+            "spiele mal {query}"
           ]
         },
         {
@@ -232,7 +243,15 @@
             "nummer {number}",
             "episode {number}",
             "spiele folge {number}",
-            "ich möchte folge {number} hören"
+            "ich möchte folge {number} hören",
+            "titel {number}",
+            "titel nummer {number}",
+            "treffer {number}",
+            "track {number}",
+            "lied nummer {number}",
+            "spiele nummer {number}",
+            "spiele titel nummer {number}",
+            "nimm nummer {number}"
           ]
         },
         {

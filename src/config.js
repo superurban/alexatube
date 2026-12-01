@@ -21,6 +21,10 @@ export const config = {
   dataDir: abs(env.DATA_DIR, 'data'),
   cacheMaxBytes: (Number(env.CACHE_MAX_MB) || 4000) * 1024 * 1024,
   ytdlp: env.YTDLP_BIN || 'yt-dlp',
+  ffmpeg: env.FFMPEG_BIN || 'ffmpeg',
+  /** Optional: YouTube Data API v3 key. Makes voice searches ~10x faster than yt-dlp (fallback without key). */
+  youtubeApiKey: env.YOUTUBE_API_KEY || '',
+  youtubeApiUrl: (env.YOUTUBE_API_URL || 'https://www.googleapis.com/youtube/v3').replace(/\/+$/, ''),
   // yt-dlp needs a JS runtime for YouTube; Node is available anyway.
   ytdlpArgs: (env.YTDLP_ARGS ?? '--js-runtimes node').split(/\s+/).filter(Boolean),
   cookiesFile: env.YTDLP_COOKIES || '',
