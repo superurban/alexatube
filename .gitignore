@@ -2,3 +2,6 @@ node_modules
 .env
 cache
 data
+
+# design tool state (local only)
+.impeccable/
