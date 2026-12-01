@@ -60,6 +60,14 @@
           "samples": []
         },
         {
+          "name": "AMAZON.YesIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NoIntent",
+          "samples": []
+        },
+        {
           "name": "PlayPlaylistIntent",
           "slots": [
             {
@@ -216,7 +224,10 @@
             "l'épisode {number}",
             "numéro {number}",
             "joue l'épisode {number}",
-            "je voudrais écouter l'épisode {number}"
+            "je voudrais écouter l'épisode {number}",
+            "piste {number}",
+            "résultat {number}",
+            "joue le numéro {number}"
           ]
         },
         {

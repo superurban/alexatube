@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -258,6 +259,55 @@ test('Antworten folgen der Locale des Requests', async () => {
   assert.match(await say('fr-FR'), /musique ou une pièce radiophonique/);
   assert.match(await say('it-IT'), /musica o un radiodramma/);
   assert.match(await say('de-DE'), /Musik oder ein Hörspiel/);
+});
+
+const sig = (id) => crypto.createHmac('sha256', 'test-secret-test-secret').update(id).digest('hex').slice(0, 32);
+
+test('audio is streamed while it downloads; the cached copy is identical; broken videos give 502', async () => {
+  const url = `${base}/audio/zzzzzzzzzzz.mp3?sig=${sig('zzzzzzzzzzz')}`;
+  const first = await fetch(url);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-type'), 'audio/mpeg');
+  const streamed = Buffer.from(await first.arrayBuffer());
+  assert.ok(streamed.length > 1000);
+  const cached = Buffer.from(await (await fetch(url)).arrayBuffer());
+  assert.ok(streamed.equals(cached));
+  assert.equal((await fetch(`${base}/audio/failfailfai.mp3?sig=${sig('failfailfai')}`)).status, 502);
+});
+
+test('a track that cannot be loaded is skipped, the announcement names the played one', async () => {
+  const r = await intent('SearchIntent', slot('query', 'kaputt'));
+  assert.equal(directive(r).audioItem.stream.token, 'sssssssssss');
+  assert.match(r.response.outputSpeech.ssml, /Treffer Eins/);
+});
+
+test('keywords in free text: shuffle, audio drama with episode, picking by number', async () => {
+  const sh = await intent('PlayMusicIntent', slot('query', 'Sport gemischt'));
+  assert.match(sh.response.outputSpeech.ssml, /Ich spiele Sport gemischt/);
+
+  const ep = await intent('PlayMusicIntent', slot('query', 'hörspiel Testserie folge drei'));
+  assert.equal(directive(ep).audioItem.stream.token, 'eeeeeeeeee3');
+  // a number outside the dialog jumps to that episode of the running series
+  assert.equal(directive(await intent('EpisodeIntent', slot('number', '5'))).audioItem.stream.token, 'eeeeeeeeee5');
+
+  await intent('SearchIntent', slot('query', 'Parcels'));
+  const n = await intent('EpisodeIntent', slot('number', '2'));
+  assert.equal(directive(n).audioItem.stream.token, 'ttttttttttt');
+  assert.match(n.response.outputSpeech.ssml, /Nummer 2: Treffer Zwei/);
+  const bad = await intent('ChooseIntent', slot('query', 'nummer 9'));
+  assert.match(bad.response.outputSpeech.ssml, /Nummer 9 gibt es hier nicht/);
+});
+
+test('slow search: answers in time, asks to retry, "ja" plays the finished result', async () => {
+  const t0 = Date.now();
+  const r = await intent('SearchIntent', slot('query', 'langsam'));
+  assert.ok(Date.now() - t0 < 7000, 'answer within the Alexa limit');
+  assert.match(r.response.outputSpeech.ssml, /dauert noch etwas/);
+  assert.equal(r.sessionAttributes.awaiting, 'retry');
+  await new Promise((res) => setTimeout(res, 2500));
+  const y = await intent('AMAZON.YesIntent', {}, r.sessionAttributes);
+  assert.equal(directive(y).type, 'AudioPlayer.Play');
+  assert.equal(directive(y).audioItem.stream.token, 'sssssssssss');
 });
 
 test('web admin: needs login', async () => {

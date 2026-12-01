@@ -1,9 +1,11 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { config, getPlaylists } from './config.js';
+import { apiEnabled, apiPlaylist, apiSearchPlaylists, apiSearchVideos } from './ytapi.js';
 
 const ID_RE = /^[\w-]{11}$/;
 export const isVideoId = (s) => typeof s === 'string' && ID_RE.test(s);
@@ -76,13 +78,27 @@ const parseTracks = (info) =>
     .filter((e) => e && isVideoId(e.id) && !/^\[(private|deleted) video\]$/i.test(e.title || ''))
     .map((e) => ({ id: e.id, title: e.title || e.id }));
 
-/** Lädt eine beliebige Playlist per URL (ohne Cache/Konfiguration), z.B. ein Suchtreffer → { title, tracks }. */
-export async function loadPlaylistByUrl(url) {
-  const info = JSON.parse(await ytdlp(['--flat-playlist', '--dump-single-json', url], 150000));
-  const tracks = parseTracks(info);
-  if (!tracks.length) throw new Error('Playlist contains no playable videos');
-  return { title: info.title || '', tracks };
-}
+/**
+ * Lädt eine beliebige Playlist per URL (ohne Konfiguration), z.B. ein Suchtreffer → { title, tracks }.
+ * Memoised (also while running), so a retry after a slow answer picks up the same result.
+ */
+export const loadPlaylistByUrl = (url) =>
+  cached(`pl|${url}`, async () => {
+    const listId = /[?&]list=([\w-]+)/.exec(url)?.[1];
+    if (apiEnabled() && listId) {
+      try {
+        const r = await apiPlaylist(listId);
+        if (r.tracks.length) return r;
+      } catch (e) {
+        console.warn('YouTube API (playlist), using yt-dlp:', e.message);
+      }
+    }
+    // only the first 200 entries: long playlists would otherwise take far too long
+    const info = JSON.parse(await ytdlp(['--flat-playlist', '--dump-single-json', '--playlist-end', '200', url], 150000));
+    const tracks = parseTracks(info);
+    if (!tracks.length) throw new Error('Playlist contains no playable videos');
+    return { title: info.title || '', tracks };
+  });
 
 /** Liefert [{id,title}] der Playlist (aus Cache, wenn frisch). */
 export function getTracks(key) {
@@ -117,27 +133,38 @@ export function getTracks(key) {
 
 const SEARCH_COUNT = 10;
 const SEARCH_TTL = 30 * 60 * 1000;
-const searchCache = new Map();
 
 /** Musik: keine Shorts und keine Stunden-Mixe, solange noch genug Treffer übrig bleiben. */
 const MUSIC_SECONDS = [45, 15 * 60];
 const inRange = (e) => e.duration == null || (e.duration >= MUSIC_SECONDS[0] && e.duration <= MUSIC_SECONDS[1]);
 
-/** YouTube-Suche per yt-dlp (ytsearchN:) → [{id,title}]. kind 'music' filtert nach Länge. */
-export async function searchTracks(query, kind = 'music') {
+/** Raw video search → yt-dlp-like entries; Data API if configured, else yt-dlp (ytsearchN:). */
+async function searchVideos(q, count, locale) {
+  if (apiEnabled()) {
+    try {
+      return await apiSearchVideos(q, { max: Math.min(count, 50), locale });
+    } catch (e) {
+      console.warn('YouTube API (search), using yt-dlp:', e.message);
+    }
+  }
+  const out = await ytdlp(['--flat-playlist', '--dump-single-json', `ytsearch${count}:${q}`], 60000);
+  return JSON.parse(out).entries || [];
+}
+
+/**
+ * YouTube-Suche → [{id,title}]. kind 'music' filtert nach Länge.
+ * Memoised including the running search: a voice request that hit its time limit can be retried and gets the result.
+ */
+export function searchTracks(query, kind = 'music', locale) {
   const q = String(query).replace(/\s+/g, ' ').trim().slice(0, 100);
-  if (!q) throw new Error('Empty search query');
-  const key = `${kind}|${q.toLowerCase()}`;
-  const hit = searchCache.get(key);
-  if (hit && Date.now() - hit.at < SEARCH_TTL) return hit.tracks;
-  const out = await ytdlp(['--flat-playlist', '--dump-single-json', `ytsearch${SEARCH_COUNT}:${q}`], 60000);
-  const found = (JSON.parse(out).entries || []).filter((e) => e && isVideoId(e.id) && e.live_status !== 'is_live');
-  const fit = kind === 'music' ? found.filter(inRange) : found;
-  const tracks = (fit.length >= 3 || !found.length ? fit : found).map((e) => ({ id: e.id, title: e.title || e.id }));
-  if (!tracks.length) throw new Error('No results');
-  if (searchCache.size > 50) searchCache.clear();
-  searchCache.set(key, { at: Date.now(), tracks });
-  return tracks;
+  if (!q) return Promise.reject(new Error('Empty search query'));
+  return cached(`t|${kind}|${q.toLowerCase()}`, async () => {
+    const found = (await searchVideos(q, SEARCH_COUNT, locale)).filter((e) => e && isVideoId(e.id) && e.live_status !== 'is_live');
+    const fit = kind === 'music' ? found.filter(inRange) : found;
+    const tracks = (fit.length >= 3 || !found.length ? fit : found).map((e) => ({ id: e.id, title: e.title || e.id }));
+    if (!tracks.length) throw new Error('No results');
+    return tracks;
+  });
 }
 
 /* ---------- Playlist-Suche (Admin + Sprache) ---------- */
@@ -163,6 +190,13 @@ export function cached(key, fn) {
 /** YouTube-Playlists zu einem Suchbegriff → [{id,url,title,channel,count,thumbnail}] */
 export const searchPlaylists = (q) =>
   cached(`s|${q.toLowerCase()}`, async () => {
+    if (apiEnabled()) {
+      try {
+        return await apiSearchPlaylists(q);
+      } catch (e) {
+        console.warn('YouTube API (playlists), using yt-dlp:', e.message);
+      }
+    }
     const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&sp=EgIQAw%253D%253D`;
     const info = JSON.parse(await ytdlp(['--flat-playlist', '--dump-single-json', '--playlist-end', '24', url], 60000));
     const seen = new Set();
@@ -187,44 +221,65 @@ export const searchPlaylists = (q) =>
 /* ---------- Hörspiel-Folgen ---------- */
 
 const EPISODE_SEARCH_COUNT = 30;
-const EPISODE_RE = /(?:folge|episode|episodio|épisode|ep\.?)\s*(\d{1,4})\b/i;
-const episodeCache = new Map();
+const EPISODE_RE = /(?:(?<![\p{L}\p{N}])(?:folge|episode|episodio|épisode|ep\.?|teil|part|nr\.?|no\.?)|#)\s*(\d{1,4})\b/iu;
+// "Die drei ???" is spoken (and transcribed) as "die drei Fragezeichen", "Die drei !!!" as "Ausrufezeichen"
+const normTitle = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/\?{3}/g, ' fragezeichen ')
+    .replace(/!{3}/g, ' ausrufezeichen ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+
+/** Episode number from a video title: "Folge 125", "#125", "Ep. 7" or a number right after the series name. */
+export function episodeNumber(title, series) {
+  const m = EPISODE_RE.exec(title || '');
+  if (m) return Number(m[1]);
+  const t = normTitle(title);
+  const s = normTitle(series);
+  if (s && t.startsWith(s)) {
+    const n = /^\s*(\d{1,4})\b/.exec(t.slice(s.length));
+    if (n) return Number(n[1]);
+  }
+  return null;
+}
+
+/** Does the title belong to the series? Most of the series' words must appear (ASR may drop or bend one). */
+export function mentionsSeries(title, series) {
+  const t = new Set(normTitle(title).split(' '));
+  const words = normTitle(series).split(' ').filter((w) => w.length > 2);
+  if (!words.length) return true;
+  const hits = words.filter((w) => t.has(w)).length;
+  return hits / words.length >= 0.6;
+}
 
 /**
  * Sucht die Folgen einer Hörspielserie auf YouTube und liest die Folgennummer aus dem Titel.
- * Liefert [{id,title,num}] aufsteigend nach Nummer (eine Folge pro Nummer).
+ * Liefert [{id,title,num}] aufsteigend nach Nummer (eine Folge pro Nummer). Memoised like searchTracks.
  */
-export async function searchEpisodes(series, word = 'Folge') {
+export function searchEpisodes(series, word = 'Folge', locale) {
   const q = String(series).replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (!q) throw new Error('Empty series name');
-  const key = `${q.toLowerCase()}|${word}`;
-  const hit = episodeCache.get(key);
-  if (hit && Date.now() - hit.at < SEARCH_TTL) return hit.episodes;
-  const out = await ytdlp(
-    ['--flat-playlist', '--dump-single-json', `ytsearch${EPISODE_SEARCH_COUNT}:${q} ${word}`],
-    60000,
-  );
-  const byNum = new Map();
-  for (const e of JSON.parse(out).entries || []) {
-    if (!e || !isVideoId(e.id) || e.live_status === 'is_live') continue;
-    const m = EPISODE_RE.exec(e.title || '');
-    if (!m) continue;
-    const num = Number(m[1]);
-    if (!byNum.has(num)) byNum.set(num, { id: e.id, title: e.title, num });
-  }
-  const episodes = [...byNum.values()].sort((a, b) => a.num - b.num);
-  if (episodeCache.size > 50) episodeCache.clear();
-  episodeCache.set(key, { at: Date.now(), episodes });
-  return episodes;
+  if (!q) return Promise.reject(new Error('Empty series name'));
+  return cached(`e|${q.toLowerCase()}|${word}`, async () => {
+    const entries = await searchVideos(`${q} ${word}`, EPISODE_SEARCH_COUNT, locale);
+    const byNum = new Map();
+    for (const e of entries) {
+      if (!e || !isVideoId(e.id) || e.live_status === 'is_live') continue;
+      const num = episodeNumber(e.title, q);
+      if (num == null || !mentionsSeries(e.title, q)) continue;
+      if (!byNum.has(num)) byNum.set(num, { id: e.id, title: e.title, num });
+    }
+    return [...byNum.values()].sort((a, b) => a.num - b.num);
+  });
 }
 
-/* ---------- Audio-Download ---------- */
+/* ---------- Audio-Download (streamend) ---------- */
 
 export const audioFile = (id) => path.join(config.cacheDir, `${id}.mp3`);
 
 let active = 0;
 const waiters = [];
-const MAX_PARALLEL = 2;
+const MAX_PARALLEL = 3;
 async function acquire() {
   if (active >= MAX_PARALLEL) await new Promise((r) => waiters.push(r));
   active++;
@@ -234,45 +289,191 @@ function release() {
   waiters.shift()?.();
 }
 
-const inflight = new Map();
+/**
+ * Running downloads: id -> job. yt-dlp writes the raw audio to stdout, ffmpeg converts it to MP3 on the fly into
+ * `<id>.mp3.part`. Readers (the /audio endpoint) can follow the growing file, so the Echo starts playing after a
+ * few seconds instead of waiting for the whole download (hour-long audio dramas used to time out).
+ * job: { part, size, done, error, ev, promise, started }
+ */
+const jobs = new Map();
+const DOWNLOAD_TIMEOUT = 20 * 60 * 1000;
 
-/** Stellt sicher, dass id.mp3 im Cache liegt. Memoisiert laufende Downloads. */
-export function ensureAudio(id) {
-  if (!isVideoId(id)) return Promise.reject(new Error('Invalid video ID'));
+function touch(file) {
+  const now = new Date();
+  fsp.utimes(file, now, now).catch(() => {});
+}
+
+function runPipeline(id, job) {
+  return new Promise((resolve, reject) => {
+    const args = [...config.ytdlpArgs, '--no-warnings'];
+    if (config.cookiesFile) args.push('--cookies', config.cookiesFile);
+    args.push('-f', 'bestaudio/best', '--no-playlist', '--no-progress', '-o', '-', `https://www.youtube.com/watch?v=${id}`);
+    const dl = spawn(config.ytdlp, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const ff = spawn(
+      config.ffmpeg,
+      ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', config.bitrate.toLowerCase(), '-f', 'mp3', 'pipe:1'],
+      { stdio: ['pipe', 'pipe', 'pipe'] },
+    );
+    let stderr = '';
+    const keep = (d) => (stderr = (stderr + d).slice(-2000));
+    dl.stderr.on('data', keep);
+    ff.stderr.on('data', keep);
+    dl.stdout.pipe(ff.stdin);
+    ff.stdin.on('error', () => {}); // ffmpeg exits early → EPIPE; reported via exit code
+
+    const out = fs.createWriteStream(null, { fd: fs.openSync(job.part, 'w') });
+    ff.stdout.on('data', (chunk) => {
+      out.write(chunk, () => {
+        job.size += chunk.length;
+        job.ev.emit('progress');
+      });
+    });
+
+    const timer = setTimeout(() => {
+      keep('\ntimeout');
+      dl.kill('SIGKILL');
+      ff.kill('SIGKILL');
+    }, DOWNLOAD_TIMEOUT);
+    let dlCode = null;
+    let dlErr = null;
+    dl.on('error', (e) => (dlErr = e));
+    dl.on('close', (code) => (dlCode = code));
+    ff.on('error', (e) => {
+      clearTimeout(timer);
+      dl.kill('SIGKILL');
+      out.end();
+      reject(e);
+    });
+    ff.on('close', (code) => {
+      clearTimeout(timer);
+      // wait until yt-dlp has exited too, then flush the file
+      const finish = () =>
+        out.end(() => {
+          if (dlErr) return reject(dlErr);
+          if (code !== 0 || dlCode !== 0 || job.size === 0) {
+            return reject(new Error(`download failed (yt-dlp ${dlCode}, ffmpeg ${code})\n${stderr}`));
+          }
+          resolve();
+        });
+      if (dlCode !== null || dlErr) finish();
+      else dl.once('close', finish);
+    });
+  });
+}
+
+function startJob(id) {
   const file = audioFile(id);
-  if (fs.existsSync(file)) {
-    const now = new Date();
-    fsp.utimes(file, now, now).catch(() => {});
-    return Promise.resolve(file);
-  }
-  if (inflight.has(id)) return inflight.get(id);
-
-  const p = (async () => {
+  const job = { part: `${file}.part`, size: 0, done: false, error: null, ev: new EventEmitter() };
+  job.ev.setMaxListeners(50);
+  job.started = new Promise((res, rej) => {
+    job.ev.once('progress', () => (job.error ? rej(job.error) : res(file)));
+  });
+  job.started.catch(() => {});
+  job.promise = (async () => {
     await acquire();
     try {
       await fsp.mkdir(config.cacheDir, { recursive: true });
       console.log('Lade', id);
-      await ytdlp(
-        [
-          '-f', 'bestaudio',
-          '-x', '--audio-format', 'mp3', '--audio-quality', config.bitrate,
-          '--no-playlist', '--no-progress',
-          '-o', path.join(config.cacheDir, '%(id)s.%(ext)s'),
-          `https://www.youtube.com/watch?v=${id}`,
-        ],
-        10 * 60 * 1000,
-      );
-      if (!fs.existsSync(file)) throw new Error('Download produced no file');
+      await runPipeline(id, job);
+      await fsp.rename(job.part, file);
+      job.done = true;
       pruneCache().catch(() => {});
       return file;
+    } catch (e) {
+      job.error = e;
+      await fsp.unlink(job.part).catch(() => {});
+      throw e;
     } finally {
       release();
+      job.ev.emit('progress');
+      jobs.delete(id);
     }
-  })().finally(() => inflight.delete(id));
+  })();
+  job.promise.catch((e) => console.warn(`Download ${id} fehlgeschlagen:`, e.message.split('\n').slice(0, 3).join(' | ')));
+  jobs.set(id, job);
+  return job;
+}
 
-  p.catch((e) => console.warn(`Download ${id} fehlgeschlagen:`, e.message.split('\n').slice(0, 3).join(' | ')));
-  inflight.set(id, p);
-  return p;
+/**
+ * Starts the download if needed. → { file } when the MP3 is complete, else { job } of the running download.
+ */
+export function audioSource(id) {
+  if (!isVideoId(id)) throw new Error('Invalid video ID');
+  const file = audioFile(id);
+  if (fs.existsSync(file)) {
+    touch(file);
+    return { file };
+  }
+  return { job: jobs.get(id) || startJob(id) };
+}
+
+/** Promise for the complete MP3 file. Memoises running downloads. */
+export function ensureAudio(id) {
+  try {
+    const s = audioSource(id);
+    return s.file ? Promise.resolve(s.file) : s.job.promise;
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+/** Resolves as soon as the first audio bytes exist (or the file is complete), rejects if the download fails. */
+export function audioStarted(id) {
+  try {
+    const s = audioSource(id);
+    if (s.file) return Promise.resolve(s.file);
+    return s.job.size > 0 ? Promise.resolve(s.job.part) : s.job.started;
+  } catch (e) {
+    return Promise.reject(e);
+  }
+}
+
+/** Streams a running download to `res` while it grows; ends when the download completes. */
+export async function streamJob(job, res) {
+  const fh = await fsp.open(job.part, 'r');
+  let pos = 0;
+  let busy = false;
+  let closed = false;
+  const buf = Buffer.alloc(64 * 1024);
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    job.ev.off('progress', pump);
+    fh.close().catch(() => {});
+  };
+  async function pump() {
+    if (busy || closed) return;
+    busy = true;
+    try {
+      while (!closed && pos < job.size) {
+        const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, job.size - pos), pos);
+        if (!bytesRead) break;
+        pos += bytesRead;
+        if (!res.write(Buffer.from(buf.subarray(0, bytesRead)))) {
+          await new Promise((r) => {
+            res.once('drain', r);
+            res.once('close', r);
+          });
+        }
+      }
+      if (closed) return;
+      if (job.error) {
+        res.destroy();
+        cleanup();
+      } else if (job.done && pos >= job.size) {
+        res.end();
+        cleanup();
+      }
+    } catch {
+      res.destroy();
+      cleanup();
+    } finally {
+      busy = false;
+    }
+  }
+  res.on('close', cleanup);
+  job.ev.on('progress', pump);
+  pump();
 }
 
 /** Delete oldest files until the cache is below the limit. */

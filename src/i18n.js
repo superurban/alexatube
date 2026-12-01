@@ -1,5 +1,11 @@
 // Spoken responses per Alexa locale. Unknown/missing locales fall back to German.
 const de = {
+  searching: (q) => `Einen Moment, ich suche ${q}.`,
+  loading: (n) => `Einen Moment, ich lade ${n}.`,
+  stillSearching: (q) => `Die Suche nach ${q} dauert noch etwas. Sag ja, dann versuche ich es gleich nochmal.`,
+  retryReprompt: 'Soll ich es nochmal versuchen? Sag ja oder nein.',
+  numberNotFound: (n, max) => `Nummer ${n} gibt es hier nicht. Es gibt ${max} Titel.`,
+  playingNumber: (n, t) => `Nummer ${n}: ${t}.`,
   episodeWord: 'Folge',
   trackFailed: 'Dieser Titel konnte leider nicht geladen werden.',
   playlistFailed: (n) => `Die Playlist ${n} konnte nicht geladen werden.`,
@@ -32,7 +38,7 @@ const de = {
   lastTrack: 'Das war der letzte Titel.',
   shuffle: (on) => (on ? 'Zufallswiedergabe ist an.' : 'Zufallswiedergabe ist aus.'),
   loop: (on) => (on ? 'Wiederholung ist an.' : 'Wiederholung ist aus.'),
-  help: (names) => `Sag Musik oder Hörspiel, dann frage ich dich, was du hören möchtest. Bei Hörspielen schlage ich dir Folgen vor. Oder sag: spiele Playlist und dann einen Namen. Verfügbar sind: ${names}. Du kannst auch weiter, zurück, pause und zufällig sagen.`,
+  help: (names) => `Sag Musik oder Hörspiel, dann frage ich dich, was du hören möchtest. Bei Hörspielen schlage ich dir Folgen vor. Oder sag direkt: spiele Queen, spiele die Playlist Sport gemischt, oder Hörspiel Die drei Fragezeichen Folge 12. Eigene Playlists: ${names}. Nach einer Suche wählst du mit Nummer 3 einen anderen Treffer. Du kannst auch weiter, zurück, pause und zufällig sagen.`,
   misheard: 'Das habe ich nicht verstanden. ',
   misheardEpisode: 'Das habe ich nicht verstanden. Sag eine Folgennummer, zufällig oder andere Vorschläge.',
   misheardMusic: 'Das habe ich nicht verstanden. Sag zum Beispiel: ich möchte Queen hören.',
@@ -41,6 +47,12 @@ const de = {
 };
 
 const en = {
+  searching: (q) => `One moment, searching for ${q}.`,
+  loading: (n) => `One moment, loading ${n}.`,
+  stillSearching: (q) => `The search for ${q} is taking a bit longer. Say yes and I'll try again.`,
+  retryReprompt: 'Should I try again? Say yes or no.',
+  numberNotFound: (n, max) => `There is no number ${n} here. There are ${max} tracks.`,
+  playingNumber: (n, t) => `Number ${n}: ${t}.`,
   episodeWord: 'Episode',
   trackFailed: 'Sorry, this track could not be loaded.',
   playlistFailed: (n) => `The playlist ${n} could not be loaded.`,
@@ -73,7 +85,7 @@ const en = {
   lastTrack: 'That was the last track.',
   shuffle: (on) => (on ? 'Shuffle is on.' : 'Shuffle is off.'),
   loop: (on) => (on ? 'Repeat is on.' : 'Repeat is off.'),
-  help: (names) => `Say music or audio drama and I will ask what you want to hear. For audio dramas I suggest episodes. Or say: play playlist followed by a name. Available: ${names}. You can also say next, previous, pause and shuffle.`,
+  help: (names) => `Say music or audio drama and I will ask what you want to hear. For audio dramas I suggest episodes. Or say directly: play Queen, play the playlist Sport shuffled, or audio drama followed by a name and episode number. Your playlists: ${names}. After a search, say number 3 to pick another result. You can also say next, previous, pause and shuffle.`,
   misheard: "I didn't understand that. ",
   misheardEpisode: "I didn't understand that. Say an episode number, random, or other suggestions.",
   misheardMusic: "I didn't understand that. For example, say: I want to listen to Queen.",
@@ -82,6 +94,12 @@ const en = {
 };
 
 const es = {
+  searching: (q) => `Un momento, busco ${q}.`,
+  loading: (n) => `Un momento, cargo ${n}.`,
+  stillSearching: (q) => `La búsqueda de ${q} tarda un poco más. Di sí y lo intento de nuevo.`,
+  retryReprompt: '¿Lo intento de nuevo? Di sí o no.',
+  numberNotFound: (n, max) => `No hay número ${n}. Hay ${max} pistas.`,
+  playingNumber: (n, t) => `Número ${n}: ${t}.`,
   episodeWord: 'Episodio',
   trackFailed: 'Lo siento, no se pudo cargar esta pista.',
   playlistFailed: (n) => `No se pudo cargar la lista ${n}.`,
@@ -123,6 +141,12 @@ const es = {
 };
 
 const fr = {
+  searching: (q) => `Un instant, je cherche ${q}.`,
+  loading: (n) => `Un instant, je charge ${n}.`,
+  stillSearching: (q) => `La recherche de ${q} prend un peu plus de temps. Dis oui et je réessaie.`,
+  retryReprompt: 'Je réessaie ? Dis oui ou non.',
+  numberNotFound: (n, max) => `Il n'y a pas de numéro ${n}. Il y a ${max} titres.`,
+  playingNumber: (n, t) => `Numéro ${n} : ${t}.`,
   episodeWord: 'Épisode',
   trackFailed: "Désolé, ce titre n'a pas pu être chargé.",
   playlistFailed: (n) => `La playlist ${n} n'a pas pu être chargée.`,
@@ -164,6 +188,12 @@ const fr = {
 };
 
 const it = {
+  searching: (q) => `Un momento, cerco ${q}.`,
+  loading: (n) => `Un momento, carico ${n}.`,
+  stillSearching: (q) => `La ricerca di ${q} richiede ancora un po'. Dì sì e riprovo.`,
+  retryReprompt: 'Riprovo? Dì sì o no.',
+  numberNotFound: (n, max) => `Il numero ${n} non c'è. Ci sono ${max} brani.`,
+  playingNumber: (n, t) => `Numero ${n}: ${t}.`,
   episodeWord: 'Episodio',
   trackFailed: 'Spiacente, non è stato possibile caricare questo brano.',
   playlistFailed: (n) => `Non è stato possibile caricare la playlist ${n}.`,

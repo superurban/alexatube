@@ -34,10 +34,13 @@ endpoint without opening ports.
 - Play playlists by name, with synonyms: *"Alexa, ask piraten sender to play Sport"*
 - Ask for *music* or an *audio drama* and pick by voice; for audio dramas, 5 random episodes are suggested
   (choose by number, ask for more, or say "random")
-- Search YouTube by voice: *"…play Parcels"*, *"…search for …"*, *"…search the playlist …"*
+- Search YouTube by voice: *"…play Parcels"*, *"…search for …"*, *"…search the playlist …"*; keywords such as
+  *shuffled*, *playlist*, *audio drama … episode 12* work in any phrasing; *"number 3"* picks another search result
+- Answers within Alexa's time limit: slow searches can be retried with *"yes"*; optional YouTube Data API key for fast searches
   (known playlists tolerate typos; the first hit is announced)
 - Resume where the last playback stopped
 - Next, previous, pause, resume, shuffle, repeat, stop
+- Playback starts while the track is still downloading (streamed), so long audio dramas no longer time out
 - Gapless playback: the next track is pre-fetched and queued on the Alexa side
 
 **Web admin** (`/admin`, HTTPS only)
