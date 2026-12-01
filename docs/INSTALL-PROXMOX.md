@@ -85,11 +85,25 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/superurban/alexatube/mai
 
 ## HTTPS
 
-- **Cloudflare Tunnel:** enter the token in the helper, then add a public hostname in Zero Trust pointing to
-  `http://localhost:3000`.
+Port 3000 serves plain HTTP; HTTPS is terminated by Cloudflare or your reverse proxy.
+
+- **Cloudflare Tunnel, automatic (recommended):** choose *automatic* in the helper and enter a Cloudflare API
+  token (dash.cloudflare.com → My Profile → API Tokens → Custom) with **Account › Cloudflare Tunnel › Edit** and
+  **Zone › DNS › Edit**. The helper creates (or reuses) the tunnel `alexatube-<host>`, routes the host to
+  `http://localhost:3000`, points the DNS record at the tunnel (an existing A/AAAA/CNAME for that name is
+  replaced) and installs `cloudflared` in the container. The token is not stored.
+- **Cloudflare Tunnel with an existing token:** add a public hostname to *that* tunnel pointing to
+  `http://localhost:3000`. If the domain still points at another tunnel without a running connector,
+  Cloudflare answers with error 1033.
 - **Reverse proxy:** forward your domain to `http://<container-ip>:3000`.
 
-Verify: `curl https://<your-domain>/healthz` returns `ok`.
+To set up or repair the tunnel of an existing container (e.g. after error 1033), run the helper with `--tunnel`:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/superurban/alexatube/main/deploy/proxmox-helper.sh)" -- --tunnel
+```
+
+The helper checks `https://<your-domain>/healthz` at the end and only lists the steps still open.
 
 ## Skill package
 

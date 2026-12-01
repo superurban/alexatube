@@ -9,6 +9,7 @@
 # or from a checked-out / copied project folder:  deploy/proxmox-helper.sh
 #
 # Options:  --update   update an existing container (code + yt-dlp); .env, playlists and cache are kept
+#           --tunnel   set up / repair the Cloudflare Tunnel of an existing container (API token; route + DNS)
 # Env:      REPO, BRANCH (default superurban/alexatube, main); GH_TOKEN only needed if the repo is private
 set -Eeuo pipefail
 
@@ -118,6 +119,61 @@ push_source() { # push_source CTID
   run pct exec "$1" -- bash -c 'rm -rf /root/alexatube && mkdir -p /root/alexatube && tar -xzf /root/alexatube.tgz -C /root/alexatube && rm /root/alexatube.tgz'
 }
 
+# ---------- Cloudflare ----------
+# Cloudflare Tunnel via API: tunnel "alexatube-<host>" (created or reused), route <host> → http://localhost:3000,
+# proxied DNS CNAME <host> → <tunnel>.cfargotunnel.com (replaces any other A/AAAA/CNAME for that name).
+# Prints the connector token. The API token is passed via the environment, never on the command line.
+cf_tunnel_setup() {
+  CF_API_TOKEN="$CF_API" CF_HOST="$PUBLIC_HOST" python3 - <<'PY'
+import json, os, sys, urllib.request, urllib.error
+API = "https://api.cloudflare.com/client/v4"
+tok, host = os.environ["CF_API_TOKEN"].strip(), os.environ["CF_HOST"].lower()
+def cf(method, path, body=None):
+    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r: d = json.load(r)
+    except urllib.error.HTTPError as e:
+        try: d = json.load(e)
+        except Exception: sys.exit(f"Cloudflare API {method} {path.split('?')[0]}: HTTP {e.code}")
+    if not d.get("success"):
+        msg = "; ".join(x.get("message", "") for x in d.get("errors", [])) or "unknown error"
+        sys.exit(f"Cloudflare API {method} {path.split('?')[0]}: {msg}")
+    return d["result"]
+labels, zone = host.split("."), None
+for i in range(len(labels) - 1):
+    r = cf("GET", "/zones?name=" + ".".join(labels[i:]))
+    if r: zone = r[0]; break
+if not zone: sys.exit(f"No Cloudflare zone for {host} found with this token (needs Zone › DNS › Edit for that zone).")
+acc, zid = zone["account"]["id"], zone["id"]
+name = "alexatube-" + host
+found = cf("GET", f"/accounts/{acc}/cfd_tunnel?is_deleted=false&name={name}")
+tid = found[0]["id"] if found else cf("POST", f"/accounts/{acc}/cfd_tunnel", {"name": name, "config_src": "cloudflare"})["id"]
+cf("PUT", f"/accounts/{acc}/cfd_tunnel/{tid}/configurations",
+   {"config": {"ingress": [{"hostname": host, "service": "http://localhost:3000"}, {"service": "http_status:404"}]}})
+target = f"{tid}.cfargotunnel.com"
+keep = False
+for rec in cf("GET", f"/zones/{zid}/dns_records?name={host}"):
+    if rec["type"] == "CNAME" and rec["content"] == target:
+        if not rec.get("proxied"): cf("PATCH", f"/zones/{zid}/dns_records/{rec['id']}", {"proxied": True})
+        keep = True
+    elif rec["type"] in ("A", "AAAA", "CNAME"):
+        cf("DELETE", f"/zones/{zid}/dns_records/{rec['id']}")
+if not keep:
+    cf("POST", f"/zones/{zid}/dns_records", {"type": "CNAME", "name": host, "content": target, "proxied": True, "comment": "AlexaTube tunnel"})
+print(cf("GET", f"/accounts/{acc}/cfd_tunnel/{tid}/token"))
+PY
+}
+install_tunnel() { # install_tunnel CTID TOKEN: cloudflared as a service in the container (replaces an older connector)
+  run pct exec "$1" -- bash -c 'set -e
+    if ! command -v cloudflared >/dev/null; then
+      curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(dpkg --print-architecture).deb" -o /tmp/cloudflared.deb
+      dpkg -i /tmp/cloudflared.deb; rm -f /tmp/cloudflared.deb
+    fi
+    [[ -f /etc/systemd/system/cloudflared.service ]] && cloudflared service uninstall || true
+    cloudflared service install "$(cat)"' <<<"$2"
+}
+
 # ---------- preflight ----------
 header
 [[ $EUID -eq 0 ]] || die "Please run as root on the Proxmox host."
@@ -127,6 +183,35 @@ done
 pveversion | grep -Eq 'pve-manager/([89]|[1-9][0-9])\.' || die "Proxmox VE 8 or newer required (found: $(pveversion))."
 HOST_ARCH="$(dpkg --print-architecture)"
 case "$HOST_ARCH" in amd64|arm64) ;; *) die "Unsupported host architecture: $HOST_ARCH" ;; esac
+
+# ---------- tunnel mode: (re)connect an existing container to Cloudflare ----------
+if [[ "${1:-}" == "--tunnel" ]]; then
+  items=()
+  while read -r id name; do
+    if pct exec "$id" -- test -d /opt/alexatube </dev/null 2>/dev/null; then items+=("$id" "$name"); fi
+  done < <(pct list | awk 'NR>1 && $2=="running" {print $1, $NF}')
+  [[ ${#items[@]} -gt 0 ]] || die "No running $APP container found."
+  CTID=$(whiptail --title "$TITLE" --menu "Which container should get the Cloudflare Tunnel?" 16 60 6 "${items[@]}" 3>&1 1>&2 2>&3) || exit 130
+  BASE_URL="$(pct exec "$CTID" -- sed -n 's/^BASE_URL=//p' /opt/alexatube/.env | tail -n1)"
+  PUBLIC_HOST="${BASE_URL#https://}"; PUBLIC_HOST="${PUBLIC_HOST%%/*}"
+  [[ -n "$PUBLIC_HOST" && "$BASE_URL" == https://* ]] || die "BASE_URL in /opt/alexatube/.env of container $CTID is not an https:// URL."
+  CF_API=$(ask_secret "Cloudflare API token for $PUBLIC_HOST with the permissions\n  Account › Cloudflare Tunnel › Edit\n  Zone › DNS › Edit")
+  msg_info "Setting up Cloudflare Tunnel for $PUBLIC_HOST"
+  CF_ERR="$(mktemp)"
+  TUNNEL="$(cf_tunnel_setup 2>"$CF_ERR")" || { cat "$CF_ERR" >>"$LOG"; die "Cloudflare: $(tail -n1 "$CF_ERR")"; }
+  rm -f "$CF_ERR"
+  msg_ok "Cloudflare Tunnel alexatube-$PUBLIC_HOST → http://localhost:3000, DNS $PUBLIC_HOST"
+  msg_info "Connecting container $CTID"
+  install_tunnel "$CTID" "$TUNNEL" || die "Could not install cloudflared in container $CTID."
+  msg_ok "Container $CTID connected"
+  msg_info "Checking $BASE_URL/healthz"
+  for _ in $(seq 1 20); do
+    if [[ "$(curl -fsS --max-time 5 "$BASE_URL/healthz" 2>/dev/null)" == ok* ]]; then msg_ok "Reachable at $BASE_URL"; exit 0; fi
+    sleep 3
+  done
+  msg_warn "$BASE_URL/healthz does not answer yet – check: pct exec $CTID -- journalctl -u cloudflared -n 50"
+  exit 1
+fi
 
 # ---------- update mode ----------
 if [[ "${1:-}" == "--update" ]]; then
@@ -227,16 +312,27 @@ done
 PL_NAME=$(ask "First playlist – spoken name (leave empty to edit playlists.json later)" "")
 PL_URL=""
 if [[ -n "$PL_NAME" ]]; then PL_URL=$(ask "YouTube playlist URL for \"$PL_NAME\"" "https://www.youtube.com/playlist?list="); fi
-TUNNEL=""
-if whiptail --title "$TITLE" --defaultno --yesno "Set up a Cloudflare Tunnel inside the container (HTTPS without open ports)?\n\nNo = you provide HTTPS yourself (reverse proxy)." 11 70; then
-  TUNNEL=$(ask_secret "Cloudflare Tunnel token (Zero Trust → Networks → Tunnels):")
-fi
+TUNNEL=""; CF_API=""; TUNNEL_MODE=none
+PUBLIC_HOST="${BASE_URL#https://}"
+TUNNEL_MODE=$(whiptail --title "$TITLE" --default-item auto --menu "HTTPS for $PUBLIC_HOST" 15 78 3 \
+  auto "Cloudflare Tunnel, fully automatic (API token: tunnel + DNS)" \
+  token "Cloudflare Tunnel with an existing tunnel token" \
+  none "No tunnel – I provide HTTPS myself (reverse proxy)" 3>&1 1>&2 2>&3) || exit 130
+case "$TUNNEL_MODE" in
+  auto) CF_API=$(ask_secret "Cloudflare API token with the permissions\n  Account › Cloudflare Tunnel › Edit\n  Zone › DNS › Edit\n(dash.cloudflare.com → My Profile → API Tokens → Create Token → Custom)") ;;
+  token) TUNNEL=$(ask_secret "Cloudflare Tunnel token (Zero Trust → Networks → Tunnels):") ;;
+esac
 ADMIN_PW=$(ask_secret "Password for the playlist web admin at /admin (leave empty = disabled):")
 SKILL_ID=$(ask "Skill ID (amzn1.ask.skill…) – leave empty if the skill does not exist yet (add to .env later)" "")
 
 STORAGE=$(pick_storage "Storage for the container disk" rootdir)
 TEMPLATE_STORAGE=$(pick_storage "Storage for the Debian template" vztmpl)
 
+case "$TUNNEL_MODE" in
+  auto) TUNNEL_LABEL="automatic: $PUBLIC_HOST → localhost:3000 (replaces its DNS record)" ;;
+  token) TUNNEL_LABEL="existing tunnel token" ;;
+  *) TUNNEL_LABEL="no" ;;
+esac
 while ! whiptail --title "$TITLE" --yes-button "Create" --no-button "Change" --yesno "\
 Container:  $CTID ($HN), unprivileged, nesting
 Resources:  $CORES CPU, $RAM MB RAM, $DISK GB on $STORAGE
@@ -247,7 +343,7 @@ Login:      $([[ -n "$PW" ]] && echo "root password" || echo "console auto-login
 Invocation: Alexa, open $INVOCATION
 BASE_URL:   $BASE_URL
 Playlist:   ${PL_NAME:-(none)}
-Tunnel:     $([[ -n "$TUNNEL" ]] && echo yes || echo no)
+Tunnel:     $TUNNEL_LABEL
 Web admin:  $([[ -n "$ADMIN_PW" ]] && echo "yes (/admin)" || echo "no")
 Skill ID:   ${SKILL_ID:-(later)}" 21 78; do
   advanced_settings
@@ -256,6 +352,16 @@ done
 # ---------- create ----------
 header
 echo " ${BD}Log:${CL} $LOG"; echo
+
+if [[ "$TUNNEL_MODE" == auto ]]; then
+  msg_info "Setting up Cloudflare Tunnel for $PUBLIC_HOST"
+  CF_ERR="$(mktemp)"
+  TUNNEL="$(cf_tunnel_setup 2>"$CF_ERR")" || { cat "$CF_ERR" >>"$LOG"; die "Cloudflare: $(tail -n1 "$CF_ERR")"; }
+  rm -f "$CF_ERR"
+  [[ -n "$TUNNEL" ]] || die "Cloudflare returned no tunnel token."
+  msg_ok "Cloudflare Tunnel alexatube-$PUBLIC_HOST → http://localhost:3000, DNS $PUBLIC_HOST"
+fi
+
 fetch_source
 
 INVOCATION="$INVOCATION" PL_NAME="$PL_NAME" PL_URL="$PL_URL" STAGE="$STAGE" python3 - <<'PY'
@@ -395,26 +501,47 @@ for _ in $(seq 1 15); do
 done
 if (( HEALTH )); then msg_ok "$APP is running (healthz ok)"; else msg_warn "$APP does not answer yet – check: pct exec $CTID -- journalctl -u alexatube -n 50"; fi
 if [[ -n "$TUNNEL" ]]; then
-  if pct exec "$CTID" -- systemctl is-active --quiet cloudflared; then msg_ok "Cloudflare Tunnel running"; else msg_warn "cloudflared is not running – check the token"; fi
+  if pct exec "$CTID" -- systemctl is-active --quiet cloudflared; then msg_ok "Cloudflare Tunnel connected"; else msg_warn "cloudflared is not running – check: pct exec $CTID -- journalctl -u cloudflared -n 50"; fi
+fi
+
+PUBLIC_OK=0
+if (( HEALTH )); then
+  msg_info "Checking $BASE_URL/healthz from the internet"
+  for _ in $(seq 1 20); do
+    if [[ "$(curl -fsS --max-time 5 "$BASE_URL/healthz" 2>/dev/null)" == ok* ]]; then PUBLIC_OK=1; break; fi
+    sleep 3
+  done
+  if (( PUBLIC_OK )); then msg_ok "Reachable at $BASE_URL"; else msg_warn "$BASE_URL/healthz does not answer yet"; fi
 fi
 
 CT_CREATED=0
-cat <<DONE
+MODEL=/opt/alexatube/skill-package/interactionModels/custom/de-DE.json
+STEPS=()
+if (( ! PUBLIC_OK )); then
+  case "$TUNNEL_MODE" in
+    auto)  STEPS+=("HTTPS: $BASE_URL is not reachable yet. Wait a minute, then: curl $BASE_URL/healthz  →  ok
+    Still failing: Zero Trust → Networks → Tunnels → alexatube-$PUBLIC_HOST must be HEALTHY") ;;
+    token) STEPS+=("HTTPS: in Zero Trust → Networks → Tunnels, open the tunnel of THIS token (must be HEALTHY)
+    → Public hostname $PUBLIC_HOST → service http://localhost:3000. Check: curl $BASE_URL/healthz  →  ok") ;;
+    *)     STEPS+=("HTTPS: forward $BASE_URL to http://$CT_IP:3000 (reverse proxy). Check: curl $BASE_URL/healthz  →  ok") ;;
+  esac
+fi
+if [[ -z "$SKILL_ID" ]]; then
+  STEPS+=("Alexa Developer Console → Create Skill (Custom, Provision your own), Interfaces → Audio Player on,
+    JSON Editor: paste the model (pct exec $CTID -- cat $MODEL), Build Model,
+    Endpoint $BASE_URL/alexa, certificate: wildcard sub-domain (docs/SKILL-SETUP.md)")
+  STEPS+=("Pin the skill ID: pct exec $CTID -- bash -c 'echo SKILL_ID=amzn1.ask.skill.… >> /opt/alexatube/.env && systemctl restart alexatube'")
+else
+  STEPS+=("Alexa Developer Console → your skill → JSON Editor: paste the model (pct exec $CTID -- cat $MODEL),
+    Build Model; endpoint $BASE_URL/alexa")
+fi
+STEPS+=("\"Alexa, open $INVOCATION\"")
 
-${GN}${BD} $APP is set up in container $CTID ($HN, $CT_IP).${CL}
-
- Local check:    curl http://$CT_IP:3000/healthz
- Console:        Proxmox UI → $CTID → Console $([[ -z "$PW" ]] && echo "(auto-login as root)")
- Logs:           pct exec $CTID -- journalctl -u alexatube -f
- Configuration:  /opt/alexatube/.env, /opt/alexatube/config/playlists.json
- Update:         run "update" inside the container
-
- Next steps:
- 1. HTTPS: point $BASE_URL at http://$([[ -n "$TUNNEL" ]] && echo "localhost" || echo "$CT_IP"):3000$([[ -n "$TUNNEL" ]] && echo " (tunnel public hostname)")
-    Check:  curl $BASE_URL/healthz  →  ok
- 2. Skill model:  pct exec $CTID -- bash -c 'cd /opt/alexatube && npm run skill:build'
-    and import it in the Alexa Developer Console (docs/SKILL-SETUP.md); endpoint: $BASE_URL/alexa
- 3. Set SKILL_ID in /opt/alexatube/.env, then: systemctl restart alexatube
- 4. "Alexa, open $INVOCATION"
-
-DONE
+printf '\n%s%s %s is set up in container %s (%s, %s).%s\n\n' "$GN" "$BD" "$APP" "$CTID" "$HN" "$CT_IP" "$CL"
+echo " Logs:    pct exec $CTID -- journalctl -u alexatube -f"
+echo " Update:  run \"update\" inside the container"
+echo
+echo " Still to do:"
+n=1
+for s in "${STEPS[@]}"; do printf ' %d. %s\n' "$n" "$s"; n=$((n + 1)); done
+echo

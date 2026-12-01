@@ -110,6 +110,9 @@ chown -R alexatube:alexatube "$APP/cache" "$APP/data"
 chown alexatube:alexatube "$APP/config" "$APP/config/playlists.json"
 chown -R alexatube:alexatube "$APP/skill-package"   # the admin rebuilds the Alexa model here
 chmod 640 "$APP/.env"; chgrp alexatube "$APP/.env"
+# Interaction model for the current playlists, invocation name and BASE_URL (ready to paste into the console)
+(cd "$APP" && runuser -u alexatube -- env HOME=/var/lib/alexatube "$NODE_BIN" --env-file-if-exists=.env scripts/build-skill.js >/dev/null) ||
+  echo "Note: could not build the skill model (cd $APP && npm run skill:build)" >&2
 
 cat >/etc/systemd/system/alexatube.service <<EOF
 [Unit]
@@ -138,8 +141,12 @@ systemctl enable alexatube >/dev/null
 if [[ -n "$TUNNEL_TOKEN" ]]; then
   curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$(dpkg --print-architecture).deb" -o /tmp/cloudflared.deb
   dpkg -i /tmp/cloudflared.deb >/dev/null
+  # Re-running with a new token replaces the old connector (otherwise "service install" refuses)
+  if systemctl list-unit-files cloudflared.service &>/dev/null && [[ -f /etc/systemd/system/cloudflared.service ]]; then
+    cloudflared service uninstall >/dev/null 2>&1 || true
+  fi
   cloudflared service install "$TUNNEL_TOKEN"
-  echo "Cloudflare Tunnel installed. Public hostname in the dashboard → service http://localhost:3000"
+  echo "Cloudflare Tunnel installed (route: public hostname → http://localhost:3000)"
 fi
 
 if [[ "${NEW_ENV:-}" == 1 ]]; then
