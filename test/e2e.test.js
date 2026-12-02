@@ -247,9 +247,16 @@ test('Launch und Stichwort „Musik“/„Hörspiel“ machen beim gemerkten Sta
   const music = await intent('PlayMusicIntent');
   assert.match(music.response.outputSpeech.ssml, /Weiter mit Suche: Parcels/);
 
+  // Launch fragt zuerst; die Sitzung bleibt offen, „ja“ macht weiter, ein Name startet etwas anderes
   const launch = await send({ type: 'LaunchRequest' });
-  assert.equal(directive(launch).type, 'AudioPlayer.Play');
-  assert.match(launch.response.outputSpeech.ssml, /Ich mache weiter mit/);
+  assert.ok(!launch.response.directives?.some((d) => d.type.startsWith('AudioPlayer')));
+  assert.equal(launch.response.shouldEndSession, false);
+  assert.match(launch.response.outputSpeech.ssml, /Zuletzt lief/);
+  const yes = await intent('AMAZON.YesIntent', {}, launch.sessionAttributes);
+  assert.equal(directive(yes).type, 'AudioPlayer.Play');
+  assert.match(yes.response.outputSpeech.ssml, /Ich mache weiter mit/);
+  const other = await intent('PlayMusicIntent', slot('query', 'Queen'), launch.sessionAttributes);
+  assert.equal(directive(other).type, 'AudioPlayer.Play');
 });
 
 test('Antworten folgen der Locale des Requests', async () => {

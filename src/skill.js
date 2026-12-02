@@ -497,7 +497,10 @@ const Launch = on(['LaunchRequest'], (h) => {
   const pending = takePending();
   if (pending) return playPending(h, pending);
   const st = getState(userId(h));
-  return st ? resume(h, st, T(h).resumeWith) : askKind(h, T(h).welcome);
+  // Sitzung offen halten und fragen: so kann man gleich eine andere Playlist/Suche nennen, ohne den Skill-Namen zu wiederholen
+  return st
+    ? ask(h, T(h).launchAsk(esc(st.name)), { awaiting: 'launch' }, T(h).launchReprompt)
+    : askKind(h, T(h).welcome);
 });
 
 /** „Musik“ → letzte Musik weiterspielen; „Musik Parcels“ → direkt Parcels. */
@@ -577,8 +580,14 @@ const Search = on(['SearchIntent'], (h) => {
 });
 
 /** „Ja“ after "dauert noch" repeats the search (now usually cached); otherwise start the dialog. */
-const Yes = on(['AMAZON.YesIntent'], (h) => (awaiting(h) === 'retry' ? runAction(h, session(h).retry) : askKind(h)));
-const No = on(['AMAZON.NoIntent'], (h) => (awaiting(h) === 'retry' ? askKind(h) : say(h, T(h).bye).getResponse()));
+const Yes = on(['AMAZON.YesIntent'], (h) => {
+  if (awaiting(h) === 'launch') {
+    const st = getState(userId(h));
+    if (st) return resume(h, st, T(h).resumeWith);
+  }
+  return awaiting(h) === 'retry' ? runAction(h, session(h).retry) : askKind(h);
+});
+const No = on(['AMAZON.NoIntent'], (h) => (awaiting(h) === 'retry' || awaiting(h) === 'launch' ? askKind(h) : say(h, T(h).bye).getResponse()));
 
 const Pause = on(['AMAZON.PauseIntent', 'PlaybackController.PauseCommandIssued'], (h) =>
   say(h).addAudioPlayerStopDirective().getResponse(),
